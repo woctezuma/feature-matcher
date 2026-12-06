@@ -1,2 +1,3 @@
-faiss-gpu
+faiss-cpu
 numpy
+torch
