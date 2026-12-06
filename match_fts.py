@@ -12,6 +12,7 @@ NUMPY_FILE_EXTENSION = ".npy"
 
 
 def main():
+    """Entry point: load features, match them, and save results."""
     params = get_parser().parse_args()
     print(f"__log__:{json.dumps(vars(params))}")
 
@@ -26,7 +27,12 @@ def main():
         embeddings = torch.load(fname).numpy()
 
     print('>>> Matching features...')
-    scores, indices = match_all(embeddings, params.num_neighbors)
+    scores, indices = match_all(
+        embeddings,
+        num_neighbors=params.num_neighbors,
+        exclude_self=params.exclude_self,
+        threshold=params.threshold,
+    )
 
     print('>>> Saving similarity scores...')
     fname = Path(params.output_dir) / params.numpy_similarity_scores

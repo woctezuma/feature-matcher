@@ -2,6 +2,11 @@ import argparse
 
 
 def get_parser():
+    """Build the command-line argument parser for the feature matcher.
+
+    Returns:
+        An argparse.ArgumentParser with all supported arguments.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--output_dir",
@@ -40,6 +45,17 @@ def get_parser():
         type=int,
         default=10,
         help="Desired number of nearest neighbors to retrieve.",
+    )
+    parser.add_argument(
+        "--exclude_self",
+        action="store_true",
+        help="Exclude self-matches (each vector matching itself) from the results.",
+    )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=None,
+        help="Minimum cosine similarity score to keep a match. Matches below this are discarded.",
     )
 
     return parser
