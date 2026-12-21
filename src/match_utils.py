@@ -1,5 +1,42 @@
 import numpy as np
-import faiss
+
+try:
+    import faiss
+except ImportError:
+    faiss = None
+
+
+def validate_embeddings(embeddings):
+    """Validate the embeddings array before matching.
+
+    Args:
+        embeddings: Array to validate.
+
+    Returns:
+        The embeddings as a 2D NumPy array of shape (n_samples, n_features).
+
+    Raises:
+        ValueError: If the embeddings are not a non-empty 2D array.
+    """
+    embeddings = np.asarray(embeddings)
+    if embeddings.ndim != 2:
+        raise ValueError(
+            f"Expected a 2D array of shape (n_samples, n_features), "
+            f"got shape {embeddings.shape}."
+        )
+    if embeddings.shape[0] == 0 or embeddings.shape[1] == 0:
+        raise ValueError(
+            f"Expected a non-empty 2D array, got shape {embeddings.shape}."
+        )
+    return embeddings
+
+
+def _require_faiss():
+    if faiss is None:
+        raise ImportError(
+            "faiss is required for this function. "
+            "Install faiss-cpu, or use match_all() which falls back to NumPy."
+        )
 
 
 def build_faiss_index(embeddings):
@@ -12,6 +49,7 @@ def build_faiss_index(embeddings):
     Returns:
         A faiss.IndexFlatIP index with the normalized embeddings added.
     """
+    _require_faiss()
     xb = embeddings.astype('float32')
 
     # Cosine similarity is a dot product on normalized vectors.
@@ -43,6 +81,7 @@ def search_faiss_index(
         A tuple (scores, indices) where scores has shape (n_queries, num_neighbors)
         and indices has the same shape, containing the matched database indices.
     """
+    _require_faiss()
     # If there is only one query vector, then add the batch dimension.
     if len(query_vectors.shape) == 1:
         query_vectors = query_vectors[None, :]
@@ -55,8 +94,50 @@ def search_faiss_index(
     return index.search(xq, num_neighbors)
 
 
+def match_all_numpy(embeddings, num_neighbors=10):
+    """Match embeddings with a NumPy fallback instead of FAISS.
+
+    Cosine similarities are computed as a dot product on L2-normalized
+    vectors, mirroring build_faiss_index() and search_faiss_index().
+    Zero vectors are left unnormalized, giving them zero similarity to
+    every vector. When num_neighbors exceeds the number of samples, the
+    results are padded with -inf scores and -1 indices, as FAISS does.
+
+    Args:
+        embeddings: A 2D NumPy array of shape (n_samples, n_features).
+        num_neighbors: Number of nearest neighbors to retrieve per sample.
+
+    Returns:
+        A tuple (scores, indices), each of shape (n_samples, num_neighbors).
+    """
+    x = embeddings.astype('float32')
+    norms = np.linalg.norm(x, axis=1, keepdims=True)
+    x = x / np.where(norms == 0, 1, norms)
+    similarities = x @ x.T
+
+    n_samples = similarities.shape[0]
+    k = min(num_neighbors, n_samples)
+    indices = np.argsort(-similarities, axis=1, kind='stable')[:, :k]
+    scores = np.take_along_axis(similarities, indices, axis=1)
+
+    if num_neighbors > n_samples:
+        pad_width = num_neighbors - n_samples
+        scores = np.concatenate(
+            [scores, np.full((n_samples, pad_width), -np.inf, dtype=scores.dtype)],
+            axis=1,
+        )
+        indices = np.concatenate(
+            [indices, np.full((n_samples, pad_width), -1, dtype=indices.dtype)],
+            axis=1,
+        )
+
+    return scores, indices
+
+
 def match_all(embeddings, num_neighbors=10, exclude_self=False, threshold=None):
     """Match each embedding against all embeddings using cosine similarity.
+
+    Uses FAISS when available, otherwise falls back to a NumPy implementation.
 
     Args:
         embeddings: A 2D NumPy array of shape (n_samples, n_features).
@@ -68,12 +149,22 @@ def match_all(embeddings, num_neighbors=10, exclude_self=False, threshold=None):
 
     Returns:
         A tuple (scores, indices), each of shape (n_samples, num_neighbors).
+
+    Raises:
+        ValueError: If the embeddings are invalid or num_neighbors < 1.
     """
+    embeddings = validate_embeddings(embeddings)
+    if num_neighbors < 1:
+        raise ValueError(f"num_neighbors must be >= 1, got {num_neighbors}.")
+
     if exclude_self:
         num_neighbors += 1
 
-    index = build_faiss_index(embeddings)
-    scores, indices = search_faiss_index(index, embeddings, num_neighbors)
+    if faiss is not None:
+        index = build_faiss_index(embeddings)
+        scores, indices = search_faiss_index(index, embeddings, num_neighbors)
+    else:
+        scores, indices = match_all_numpy(embeddings, num_neighbors)
 
     if exclude_self:
         scores = scores[:, 1:]
