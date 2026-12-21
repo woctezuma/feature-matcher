@@ -15,6 +15,8 @@ pip install -r requirements.txt
 
 The default requirements use `faiss-cpu` (works on any machine). For GPU acceleration, replace it with `faiss-gpu` in `requirements.txt`.
 
+FAISS is optional: when it is not installed, matching falls back to a NumPy implementation, which is convenient for small datasets.
+
 ## Usage
 
 Run:
@@ -28,6 +30,17 @@ python match_fts.py \
  --num_neighbors 10 \
  --exclude_self \
  --threshold 0.5
+```
+
+With PyTorch features saved as a `.pth` file instead:
+
+```bash
+python match_fts.py \
+ --input_dir features \
+ --feature_filename fts.pth \
+ --output_dir matches \
+ --num_neighbors 10 \
+ --exclude_self
 ```
 
 ### Arguments
